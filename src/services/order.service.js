@@ -4,9 +4,9 @@ const { ROLES } = require('../config/constants');
 
 class OrderService {
   async checkout(currentUser, { items, shipping_address, payment_method }) {
-    // Super Admin purchase restriction policy
-    if (currentUser && currentUser.role === ROLES.SUPERADMIN) {
-      const err = new Error('Super Admin accounts are for platform governance and management only, and cannot purchase books. Please sign in with a Customer account to place orders.');
+    // Purchase policy: only customers can buy books
+    if (!currentUser || currentUser.role !== ROLES.CUSTOMER) {
+      const err = new Error('Only Customer accounts can purchase books. Super Admin and Author accounts are for governance and publishing only. Please sign in with a Customer account to place orders.');
       err.status = 403;
       throw err;
     }

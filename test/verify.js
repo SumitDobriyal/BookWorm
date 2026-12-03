@@ -88,6 +88,59 @@ async function runTests() {
   });
   console.assert(newBookRes.ok && newBookRes.data.book.title === 'Pride and Previews in Modern Tech', 'Publish book failed');
   console.log('✓ Author successfully published new book:', newBookRes.data.book.title);
+  // 6b. Author book ownership: update/delete own books only
+  console.log('\n6b. Testing Author book ownership rules...');
+  const janeHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${janeToken}` };
+
+  const ownUpdate = await apiCall(`/books/${newBookRes.data.book.id}`, {
+    method: 'PUT',
+    headers: janeHeaders,
+    body: JSON.stringify({ price: 30 })
+  });
+  console.assert(ownUpdate.ok && ownUpdate.data.book.price === 30, 'Author could not update own book');
+
+  const otherUpdate = await apiCall('/books/1', {
+    method: 'PUT',
+    headers: janeHeaders,
+    body: JSON.stringify({ price: 1 })
+  });
+  console.assert(otherUpdate.status === 403, "Author was able to update another author's book");
+
+  const otherDelete = await apiCall('/books/1', { method: 'DELETE', headers: janeHeaders });
+  console.assert(otherDelete.status === 403, "Author was able to delete another author's book");
+
+  const tempBook = await apiCall('/books', {
+    method: 'POST',
+    headers: janeHeaders,
+    body: JSON.stringify({ title: 'Temporary Book', price: 10, category_id: 2 })
+  });
+  const ownDelete = await apiCall(`/books/${tempBook.data.book.id}`, { method: 'DELETE', headers: janeHeaders });
+  console.assert(tempBook.ok && ownDelete.ok, 'Author could not delete own book');
+  console.log("✓ Author can update/delete own books; other authors' books are protected (403)");
+
+  // 6c. Book visibility: an author sees only their own books; others see the full catalogue
+  console.log('\n6c. Testing book visibility by role...');
+  const authorList = await apiCall('/books', { headers: janeHeaders });
+  console.assert(
+    authorList.ok && authorList.data.books.length > 0 && authorList.data.books.every((b) => b.author_id === 3),
+    "Author can see another author's books"
+  );
+  const authorOtherBook = await apiCall('/books/1', { headers: janeHeaders });
+  console.assert(authorOtherBook.status === 404, "Author could open another author's book by id");
+  const authorCats = await apiCall('/categories', { headers: janeHeaders });
+  const authorCatTotal = authorCats.data.categories.reduce((n, c) => n + c.book_count, 0);
+  console.assert(authorCatTotal === authorList.data.books.length, 'Author category counts leak other authors books');
+
+  const guestList = await apiCall('/books');
+  const adminList = await apiCall('/books', { headers: { Authorization: `Bearer ${superAdminToken}` } });
+  console.assert(
+    guestList.data.books.length > authorList.data.books.length &&
+      adminList.data.books.length === guestList.data.books.length,
+    'Guest and Super Admin should see the full catalogue'
+  );
+  console.log(
+    `✓ Author sees ${authorList.data.books.length} own book(s); guest/Super Admin see ${guestList.data.books.length}`
+  );
 
   // 7. Customer Login & Interactive Book Rating (1 to 5 stars)
   console.log('\n7. Testing Customer Rating (POST /api/books/:id/rate)...');
@@ -108,6 +161,27 @@ async function runTests() {
   });
   console.assert(rateRes.ok && rateRes.data.user_rating === 5, 'Rating failed');
   console.log('✓ Customer successfully rated book 5 stars:', rateRes.data);
+
+  // 7b. Authors and Super Admin cannot rate books (customer-only feature)
+  const authorRateRes = await apiCall(`/books/${newBookRes.data.book.id}/rate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${janeToken}`
+    },
+    body: JSON.stringify({ rating: 5 })
+  });
+  console.assert(authorRateRes.status === 403, 'Author rating restriction failed');
+  const adminRateRes = await apiCall(`/books/${newBookRes.data.book.id}/rate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${superAdminToken}`
+    },
+    body: JSON.stringify({ rating: 5 })
+  });
+  console.assert(adminRateRes.status === 403, 'Super Admin rating restriction failed');
+  console.log('✓ Author and Super Admin rating blocked (403 Forbidden)');
 
   // 8. Customer cannot perform Author actions (403 Guard Test)
   console.log('\n8. Testing Customer Role Restriction (Attempting Book Publication)...');
@@ -139,6 +213,23 @@ async function runTests() {
   console.assert(adminCheckoutRes.status === 403, 'Super Admin purchasing restriction failed');
   console.log('✓ Super Admin purchasing restricted as expected (403 Forbidden):', adminCheckoutRes.data.error);
 
+  // 9b. Author Purchasing Restriction Test (403 Guard)
+  console.log('\n9b. Testing Author Purchase Restriction...');
+  const authorCheckoutRes = await apiCall('/orders/checkout', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${janeToken}`
+    },
+    body: JSON.stringify({
+      items: [{ book_id: newBookRes.data.book.id, quantity: 1 }],
+      shipping_address: '100 Broadway Avenue, New York, NY 10005',
+      payment_method: 'Credit / Debit Card'
+    })
+  });
+  console.assert(authorCheckoutRes.status === 403, 'Author purchasing restriction failed');
+  console.log('✓ Author purchasing restricted as expected (403 Forbidden)');
+
   // 10. Customer Checkout Process
   console.log('\n10. Testing Customer Checkout with SQL persistence...');
   const checkoutRes = await apiCall('/orders/checkout', {
@@ -155,6 +246,20 @@ async function runTests() {
   });
   console.assert(checkoutRes.ok && checkoutRes.data.order.status === 'CONFIRMED', 'Checkout failed');
   console.log('✓ Customer Checkout successful! Order Confirmation Reference:', checkoutRes.data.order.order_number);
+
+  // 11. A rejected author's still-valid token must stop working immediately
+  console.log('\n11. Testing revoked author cannot use an old token...');
+  const rejectRes = await apiCall(`/admin/authors/${pendingAuthor.id}/reject`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${superAdminToken}` }
+  });
+  const staleTokenRes = await apiCall('/books', {
+    method: 'POST',
+    headers: janeHeaders,
+    body: JSON.stringify({ title: 'Should Not Publish', price: 10, category_id: 2 })
+  });
+  console.assert(rejectRes.ok && staleTokenRes.status === 403, 'Rejected author token still authorised');
+  console.log('✓ Rejected author blocked despite unexpired token (403 Forbidden)');
 
   console.log('\n=========================================================');
   console.log('🎉 ALL 3-ROLE ARCHITECTURE TESTS PASSED SUCCESSFULLY!');

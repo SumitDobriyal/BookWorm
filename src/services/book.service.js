@@ -3,14 +3,20 @@ const ratingRepository = require('../repositories/rating.repository');
 const { ROLES } = require('../config/constants');
 
 class BookService {
-  async getBooks({ category, search, sort }) {
-    const books = await bookRepository.findAll({ category, search, sort });
+  async getBooks({ category, search, sort, currentUser }) {
+    // Visibility policy: an author sees only their own books.
+    // Customers, the Super Admin and signed-out visitors see the full catalogue.
+    const authorId = currentUser && currentUser.role === ROLES.AUTHOR ? currentUser.id : null;
+    const books = await bookRepository.findAll({ category, search, sort, authorId });
     return { count: books.length, books };
   }
 
-  async getBookById(id) {
+  async getBookById(id, currentUser) {
     const book = await bookRepository.findById(id);
-    if (!book) {
+    const isOtherAuthorsBook =
+      book && currentUser && currentUser.role === ROLES.AUTHOR && book.author_id !== currentUser.id;
+    // Respond "not found" rather than "forbidden" so another author's book is not revealed
+    if (!book || isOtherAuthorsBook) {
       const err = new Error('Book not found');
       err.status = 404;
       throw err;

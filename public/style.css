@@ -370,10 +370,47 @@ a {
   color: var(--role-customer-text);
 }
 
+.role-badge.role-pending {
+  background-color: #fee2e2;
+  color: #92400e;
+}
+
+/* Home page access-level status */
+.access-level-status {
+  display: inline-block;
+  margin: 0 0 1.25rem;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  background-color: #f1f5f9;
+  color: #334155;
+}
+
+.access-level-status.access-superadmin {
+  background-color: var(--role-superadmin-bg);
+  color: var(--role-superadmin-text);
+}
+
+.access-level-status.access-author {
+  background-color: #dcfce7;
+  color: #166534;
+}
+
+.access-level-status.access-author-pending {
+  background-color: #fef3c7;
+  color: #92400e;
+}
+
+.access-level-status.access-customer {
+  background-color: var(--role-customer-bg);
+  color: var(--role-customer-text);
+}
+
 .dropdown-content {
   display: none;
   position: absolute;
-  top: calc(100% + 8px);
+  top: 100%;
   right: 0;
   width: 250px;
   background: var(--bg-surface);

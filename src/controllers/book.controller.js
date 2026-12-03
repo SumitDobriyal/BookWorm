@@ -4,7 +4,7 @@ class BookController {
   async getAll(req, res, next) {
     try {
       const { category, search, sort } = req.query;
-      const result = await bookService.getBooks({ category, search, sort });
+      const result = await bookService.getBooks({ category, search, sort, currentUser: req.user });
       res.json(result);
     } catch (err) {
       next(err);
@@ -13,7 +13,7 @@ class BookController {
 
   async getById(req, res, next) {
     try {
-      const book = await bookService.getBookById(req.params.id);
+      const book = await bookService.getBookById(req.params.id, req.user);
       res.json({ book });
     } catch (err) {
       next(err);

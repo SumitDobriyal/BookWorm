@@ -135,18 +135,6 @@ function setupEventListeners() {
     });
   });
 
-  // Quick 3-Role Demo User Pills
-  document.querySelectorAll('.demo-user-pill').forEach((pill) => {
-    pill.addEventListener('click', () => {
-      const email = pill.getAttribute('data-email');
-      const pass = pill.getAttribute('data-pass');
-      document.getElementById('login-email').value = email;
-      document.getElementById('login-password').value = pass;
-      switchAuthTab('login');
-      showToast(`Filled demo credentials for ${email}`, 'info');
-    });
-  });
-
   // Auth Forms Submit
   document.getElementById('login-form').addEventListener('submit', handleLoginSubmit);
   document.getElementById('register-form').addEventListener('submit', handleRegisterSubmit);
@@ -180,6 +168,7 @@ async function checkAuth() {
   try {
     const data = await window.api.getMe();
     window.store.setState({ user: data.user });
+    syncCartOwner(data.user);
     renderAuthState(data.user);
   } catch (err) {
     console.error('Auth verification error:', err);
@@ -187,8 +176,35 @@ async function checkAuth() {
   }
 }
 
+/**
+ * Classifies a user into one of: guest, superadmin, authorised author,
+ * unauthorised author, customer.
+ */
+function getAccessLevel(user) {
+  if (!user) {
+    return { key: 'guest', label: 'Guest', message: 'You are browsing as a guest. Sign in to see your access level.' };
+  }
+  if (user.role === 'superadmin') {
+    return { key: 'superadmin', label: 'Super Admin', message: 'You are signed in as a Super Admin with full platform access.' };
+  }
+  if (user.role === 'author') {
+    return user.status === 'APPROVED'
+      ? { key: 'author', label: 'Authorised Author', message: 'You are an authorised author and can publish and manage your books.' }
+      : { key: 'author-pending', label: 'Unauthorised Author', message: 'You are an unauthorised author. Your application is pending Super Admin approval.' };
+  }
+  return { key: 'customer', label: 'Customer', message: 'You are signed in as a customer and can browse and purchase books.' };
+}
+
 function renderAuthState(user) {
   const loginBtn = document.getElementById('login-btn');
+  const heroSignInBtn = document.getElementById('quick-demo-accounts-btn');
+  const accessStatus = document.getElementById('access-level-status');
+  const access = getAccessLevel(user);
+
+  accessStatus.className = `access-level-status access-${access.key}`;
+  accessStatus.textContent = `${access.label}: ${access.message}`;
+  heroSignInBtn.classList.toggle('hidden', !!user);
+
   const userProfileMenu = document.getElementById('user-profile-menu');
   const superadminBtn = document.getElementById('superadmin-authors-btn');
   const authorAddBookBtn = document.getElementById('author-add-book-btn');
@@ -202,10 +218,10 @@ function renderAuthState(user) {
     document.getElementById('user-email').textContent = user.email;
 
     const roleBadge = document.getElementById('user-role-badge');
-    roleBadge.textContent = user.role === 'superadmin' ? 'Super Admin' : user.role === 'author' ? 'Book Author' : 'Customer';
-    roleBadge.className = `role-badge role-${user.role}`;
+    roleBadge.textContent = access.label;
+    roleBadge.className = `role-badge role-${user.role}${access.key === 'author-pending' ? ' role-pending' : ''}`;
 
-    document.getElementById('dropdown-role-text').textContent = `Role: ${user.role_display || user.role}`;
+    document.getElementById('dropdown-role-text').textContent = `Role: ${access.label}`;
     document.getElementById('dropdown-status-text').textContent = `Status: ${user.status}`;
 
     // Initials Avatar
@@ -256,9 +272,11 @@ async function handleLoginSubmit(e) {
     const data = await window.api.login(email, password);
     window.api.setToken(data.token);
     window.store.setState({ user: data.user });
+    syncCartOwner(data.user);
 
     renderAuthState(data.user);
     closeAuthModal();
+    await refreshCatalogForUser();
     showToast(`Welcome back, ${data.user.full_name}! (${data.user.role_display || data.user.role})`, 'success');
   } catch (err) {
     showToast(err.message, 'error');
@@ -278,9 +296,11 @@ async function handleRegisterSubmit(e) {
     const data = await window.api.register({ full_name, email, password, role, bio });
     window.api.setToken(data.token);
     window.store.setState({ user: data.user });
+    syncCartOwner(data.user);
 
     renderAuthState(data.user);
     closeAuthModal();
+    await refreshCatalogForUser();
     showToast(data.message, 'success');
   } catch (err) {
     showToast(err.message, 'error');
@@ -290,8 +310,34 @@ async function handleRegisterSubmit(e) {
 function handleLogout() {
   window.api.setToken(null);
   window.store.setState({ user: null });
+  // The cart belongs to the session: the next user must start with an empty cart
+  localStorage.removeItem(CART_OWNER_KEY);
+  window.store.clearCart();
+  updateCartDrawerUI();
   renderAuthState(null);
+  refreshCatalogForUser();
   showToast('Signed out successfully', 'info');
+}
+
+// A cart belongs to one user. When a different user signs in, the cart starts empty.
+// A guest's cart (no owner yet) is kept so they can sign in and check out;
+// reloading the page as the same user also keeps their cart.
+const CART_OWNER_KEY = 'bw_cart_owner';
+
+function syncCartOwner(user) {
+  const previousOwner = localStorage.getItem(CART_OWNER_KEY);
+  if (previousOwner !== null && previousOwner !== String(user.id)) {
+    window.store.clearCart();
+    updateCartDrawerUI();
+  }
+  localStorage.setItem(CART_OWNER_KEY, String(user.id));
+}
+
+// The catalogue a user may see depends on their role (authors see only their own books),
+// so reload books and category counts whenever the signed-in user changes.
+async function refreshCatalogForUser() {
+  await loadCategories();
+  await loadBooks();
 }
 
 function openAuthModal(tab = 'login') {
@@ -431,8 +477,15 @@ function renderBooksGrid() {
 
   books.forEach((book) => {
     const isSuperAdmin = user && user.role === 'superadmin';
+    // Ratings are only visible to customers (and signed-out visitors, who are prompted to sign in)
+    const canSeeRatings = !user || user.role === 'customer';
+    // Only customers (and signed-out visitors, who are prompted to sign in) can buy
+    const canBuy = !user || user.role === 'customer';
+    // Super Admin manages every book; an authorised (approved) author manages only their own
     const isOwnerOrSuperAdmin =
-      user && (user.role === 'superadmin' || (user.role === 'author' && user.id === book.author_id));
+      user &&
+      (user.role === 'superadmin' ||
+        (user.role === 'author' && user.status === 'APPROVED' && user.id === book.author_id));
 
     const card = document.createElement('div');
     card.className = 'book-card';
@@ -440,15 +493,23 @@ function renderBooksGrid() {
       <div class="book-cover-wrap">
         <img src="${book.cover_image}" alt="${book.title}" class="book-cover-img" loading="lazy">
         <span class="book-category-tag">${book.category_name || 'Book'}</span>
+        ${
+          canSeeRatings
+            ? `
         <div class="book-rating">
           <i data-lucide="star"></i>
           <span>${book.rating ? book.rating.toFixed(1) : '5.0'}</span>
-        </div>
+        </div>`
+            : ''
+        }
       </div>
       <div class="book-info">
         <h3 class="book-title" title="${book.title}">${book.title}</h3>
         <p class="book-author">by ${book.author}</p>
 
+        ${
+          canSeeRatings
+            ? `
         <!-- Customer Rating Stars -->
         <div class="rating-interactive" data-book-id="${book.id}">
           <span class="small-text text-muted">Rate:</span>
@@ -464,7 +525,9 @@ function renderBooksGrid() {
             )
             .join('')}
           <span class="rating-count-text">(${book.rating_count || 1})</span>
-        </div>
+        </div>`
+            : ''
+        }
 
         <p class="book-desc">${book.description || ''}</p>
         <div class="book-footer">
@@ -487,16 +550,22 @@ function renderBooksGrid() {
                 : ''
             }
             ${
-              !isSuperAdmin
+              canBuy
                 ? `
               <button class="btn-add-cart" data-book-id="${book.id}">
                 <i data-lucide="plus"></i>
                 <span>Add to Cart</span>
               </button>
             `
-                : `
+                : isSuperAdmin
+                  ? `
               <span class="role-tag-sm superadmin" title="Super Admin role - Purchasing disabled">
                 Governance View
+              </span>
+            `
+                  : `
+              <span class="role-tag-sm author" title="Author role - Purchasing disabled">
+                Author View
               </span>
             `
             }
@@ -652,8 +721,8 @@ function handleProceedToCheckout() {
     return;
   }
 
-  if (user.role === 'superadmin') {
-    showToast('Super Admins cannot purchase books. Please switch to a Customer account to place orders.', 'error');
+  if (user.role !== 'customer') {
+    showToast('Only Customer accounts can purchase books. Please sign in with a Customer account to place orders.', 'error');
     return;
   }
 

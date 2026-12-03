@@ -100,14 +100,15 @@
       <span class="hero-tag"><i data-lucide="shield-check"></i> 3-Tier Enterprise RBAC Architecture</span>
       <h1>Empowering Readers, Authors & Curators</h1>
       <p>Discover handpicked software architecture, business leadership, science, and mindset classics. Powered by an Express REST backend and relational SQL database with Super Admin governance.</p>
+      <div id="access-level-status" class="access-level-status" role="status" aria-live="polite"></div>
       <div class="hero-cta">
         <button class="btn btn-primary" id="explore-books-btn">
           <span>Explore Catalog</span>
           <i data-lucide="arrow-right"></i>
         </button>
         <button class="btn btn-glass" id="quick-demo-accounts-btn">
-          <i data-lucide="users"></i>
-          <span>Switch 3-Role Demo Account</span>
+          <i data-lucide="log-in"></i>
+          <span>Sign In</span>
         </button>
       </div>
     </div>
@@ -449,42 +450,20 @@
           <button id="tab-register" class="auth-tab">Create Account</button>
         </div>
 
-        <!-- Quick 3-Role Demo Switcher -->
-        <div class="demo-accounts-box">
-          <div class="demo-accounts-title">
-            <i data-lucide="sparkles"></i>
-            <span>Quick Fill 3-Role Demo Credentials:</span>
-          </div>
-          <div class="demo-pill-group">
-            <button class="demo-user-pill" data-email="dobriyal.sumit@gmail.com" data-pass="SuperAdmin@123" data-role="superadmin">
-              <span class="role-tag-sm superadmin">👑 Super Admin</span> Sumit Dobriyal (dobriyal.sumit@gmail.com)
-            </button>
-            <button class="demo-user-pill" data-email="sam.newman@bookworm.io" data-pass="Author@123" data-role="author">
-              <span class="role-tag-sm author">✍️ Author (Approved)</span> Sam Newman (sam.newman@bookworm.io)
-            </button>
-            <button class="demo-user-pill" data-email="jane.austen@bookworm.io" data-pass="Author@123" data-role="author">
-              <span class="role-tag-sm pending">⏳ Author (Pending)</span> Jane Austen (jane.austen@bookworm.io)
-            </button>
-            <button class="demo-user-pill" data-email="john.doe@example.com" data-pass="User@123" data-role="customer">
-              <span class="role-tag-sm customer">🛍️ Customer</span> John Doe (john.doe@example.com)
-            </button>
-          </div>
-        </div>
-
-        <!-- Login Form -->
+        <!-- Login Form (single form for all roles; role is resolved by the server) -->
         <form id="login-form" class="auth-form">
           <div class="form-group">
             <label for="login-email">Email Address</label>
             <div class="input-with-icon">
               <i data-lucide="mail"></i>
-              <input type="email" id="login-email" required placeholder="name@example.com" value="dobriyal.sumit@gmail.com">
+              <input type="email" id="login-email" required placeholder="name@example.com" autocomplete="username">
             </div>
           </div>
           <div class="form-group">
             <label for="login-password">Password</label>
             <div class="input-with-icon">
               <i data-lucide="lock"></i>
-              <input type="password" id="login-password" required placeholder="••••••••" value="SuperAdmin@123">
+              <input type="password" id="login-password" required placeholder="••••••••" autocomplete="current-password">
             </div>
           </div>
           <button type="submit" class="btn btn-primary btn-block btn-lg" id="submit-login-btn">

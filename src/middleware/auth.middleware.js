@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../config/env');
 const { ROLES, USER_STATUS } = require('../config/constants');
+const userRepository = require('../repositories/user.repository');
 
 /**
  * Validates JWT Bearer Token and injects req.user
@@ -20,6 +21,25 @@ function authenticateToken(req, res, next) {
   } catch (err) {
     return res.status(403).json({ error: 'Invalid or expired token' });
   }
+}
+
+/**
+ * Optional authentication: sets req.user when a valid Bearer token is present,
+ * otherwise continues as an anonymous visitor. Used by public read endpoints
+ * whose results depend on who is asking.
+ */
+function optionalAuthenticate(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+
+  if (token) {
+    try {
+      req.user = jwt.verify(token, JWT_SECRET);
+    } catch (err) {
+      // Invalid or expired token: treat as an anonymous visitor
+    }
+  }
+  next();
 }
 
 /**
@@ -44,7 +64,7 @@ function requireRole(...allowedRoles) {
 /**
  * Author Action Guard: Ensures user is either superadmin OR an APPROVED author
  */
-function requireApprovedAuthorOrSuperAdmin(req, res, next) {
+async function requireApprovedAuthorOrSuperAdmin(req, res, next) {
   if (!req.user || !req.user.role) {
     return res.status(401).json({ error: 'Unauthorized: User context missing' });
   }
@@ -54,12 +74,19 @@ function requireApprovedAuthorOrSuperAdmin(req, res, next) {
   }
 
   if (req.user.role === ROLES.AUTHOR) {
-    if (req.user.status !== USER_STATUS.APPROVED) {
-      return res.status(403).json({
-        error: 'Forbidden: Your Author account is currently awaiting Super Admin approval. You cannot publish or edit books yet.'
-      });
+    try {
+      // Read the live status from the database: the token can be up to 12h old and
+      // must not keep authorising an author who has since been rejected or removed.
+      const current = await userRepository.findById(req.user.id);
+      if (!current || current.role !== ROLES.AUTHOR || current.status !== USER_STATUS.APPROVED) {
+        return res.status(403).json({
+          error: 'Forbidden: Your Author account is not currently approved by the Super Admin. You cannot publish or edit books.'
+        });
+      }
+      return next();
+    } catch (err) {
+      return next(err);
     }
-    return next();
   }
 
   return res.status(403).json({
@@ -69,6 +96,7 @@ function requireApprovedAuthorOrSuperAdmin(req, res, next) {
 
 module.exports = {
   authenticateToken,
+  optionalAuthenticate,
   requireRole,
   requireApprovedAuthorOrSuperAdmin
 };

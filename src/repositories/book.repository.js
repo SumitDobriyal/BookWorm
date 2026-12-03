@@ -1,7 +1,7 @@
 const { query } = require('../database/connection');
 
 class BookRepository {
-  async findAll({ category, search, sort }) {
+  async findAll({ category, search, sort, authorId }) {
     let sql = `
       SELECT b.id, b.title, b.author, b.author_id, b.description, b.price, b.cover_image,
              b.rating, b.rating_count, b.stock_quantity, b.isbn, b.category_id,
@@ -11,6 +11,11 @@ class BookRepository {
       WHERE 1=1
     `;
     const params = [];
+
+    if (authorId) {
+      sql += ` AND b.author_id = ?`;
+      params.push(authorId);
+    }
 
     if (category && category !== 'all') {
       sql += ` AND b.category_id = ?`;
